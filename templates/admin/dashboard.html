@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Admin Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      background-color: #f4f6f9;
+      font-family: "Segoe UI", Roboto, sans-serif;
+    }
+    .card-summary {
+      border-radius: 1rem;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
+      transition: 0.3s ease;
+    }
+    .card-summary:hover {
+      transform: translateY(-2px);
+    }
+    .table th, .table td {
+      vertical-align: middle;
+    }
+    .btn-icon {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+    .table-responsive {
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="container-fluid p-4">
+
+    <!-- Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+      <div>
+        <h2 class="fw-bold">🧭 Admin Dashboard</h2>
+        <p class="text-muted mb-0">Manage parking lots, users & performance metrics.</p>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <a href="{{ url_for('admin.add_parking_lot') }}" class="btn btn-success btn-icon">➕ Add Lot</a>
+        <button class="btn btn-outline-primary btn-icon" data-bs-toggle="modal" data-bs-target="#userModal">👥 Users</button>
+        <a href="{{ url_for('auth.logout') }}" class="btn btn-outline-danger btn-icon">🔓 Logout</a>
+      </div>
+    </div>
+
+    <!-- Flash Messages -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category }} rounded shadow-sm">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    {% if lots %}
+    <!-- Summary Cards -->
+    <div class="row row-cols-1 row-cols-md-2 row-cols-lg-4 g-4 mb-4">
+      <div class="col">
+        <div class="card card-summary text-bg-primary text-center p-3">
+          <h6>Total Lots</h6>
+          <h3>{{ lots|length }}</h3>
+        </div>
+      </div>
+      <div class="col">
+        <div class="card card-summary text-bg-success text-center p-3">
+          <h6>Total Spots</h6>
+          <h3>{{ lots | sum(attribute='max_spots') }}</h3>
+        </div>
+      </div>
+      <div class="col">
+        <div class="card card-summary text-bg-info text-center p-3">
+          <h6>Available</h6>
+          <h3>{{ lots | sum(attribute='available_spots') }}</h3>
+        </div>
+      </div>
+      <div class="col">
+        <div class="card card-summary text-bg-danger text-center p-3">
+          <h6>Occupied</h6>
+          <h3>{{ lots | sum(attribute='occupied_spots') }}</h3>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scrollable Chart -->
+    <div class="card mb-4 shadow-sm">
+      <div class="card-body">
+        <h5 class="card-title text-center mb-3">📊 Lot Occupancy Overview</h5>
+        <div style="overflow-x: auto;">
+          <div style="width: {{ lots | length * 120 }}px;">
+            <canvas id="occupancyChart" height="250"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Search -->
+    <input type="text" id="searchInput" class="form-control mb-3" placeholder="🔍 Search by lot name...">
+
+    <!-- Table -->
+    <div class="table-responsive">
+      <table class="table table-striped table-hover table-bordered align-middle" id="lotTable">
+        <thead class="table-dark">
+          <tr>
+            <th>Name</th>
+            <th>Address</th>
+            <th>Pin</th>
+            <th>Price</th>
+            <th>Max</th>
+            <th>Available</th>
+            <th>Occupied</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for lot in lots %}
+          <tr>
+            <td>{{ lot.name }}</td>
+            <td>{{ lot.address }}</td>
+            <td>{{ lot.pin_code }}</td>
+            <td>₹{{ lot.price_per_hour }}</td>
+            <td>{{ lot.max_spots }}</td>
+            <td>{{ lot.available_spots }}</td>
+            <td>{{ lot.occupied_spots }}</td>
+            <td>
+              <a href="{{ url_for('admin.edit_parking_lot', lot_id=lot.id) }}" class="btn btn-sm btn-outline-primary">Edit</a>
+              <a href="{{ url_for('admin.view_parking_spots', lot_id=lot.id) }}" class="btn btn-sm btn-outline-info">Spots</a>
+              <form action="{{ url_for('admin.delete_parking_lot', lot_id=lot.id) }}" method="post" style="display:inline;" onsubmit="return confirm('Delete this lot?');">
+                <button class="btn btn-sm btn-outline-danger">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="alert alert-warning mt-4">No parking lots available.</div>
+    {% endif %}
+
+    <!-- Users Modal -->
+    <div class="modal fade" id="userModal" tabindex="-1">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content shadow-lg">
+          <div class="modal-header">
+            <h5 class="modal-title">Registered Users</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <input type="text" class="form-control mb-3" id="userSearch" placeholder="Search by username or email">
+            <table class="table table-bordered table-striped" id="userTable">
+              <thead class="table-dark">
+                <tr>
+                  <th>Username</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for user in users %}
+                <tr>
+                  <td>{{ user.username }}</td>
+                  <td>{{ user.email }}</td>
+                  <td>{{ user.role }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    document.getElementById('searchInput').addEventListener('keyup', function () {
+      const filter = this.value.toLowerCase();
+      document.querySelectorAll('#lotTable tbody tr').forEach(row => {
+        const name = row.cells[0].textContent.toLowerCase();
+        row.style.display = name.includes(filter) ? '' : 'none';
+      });
+    });
+
+    document.getElementById('userSearch').addEventListener('keyup', function () {
+      const filter = this.value.toLowerCase();
+      document.querySelectorAll('#userTable tbody tr').forEach(row => {
+        const username = row.cells[0].textContent.toLowerCase();
+        const email = row.cells[1].textContent.toLowerCase();
+        row.style.display = username.includes(filter) || email.includes(filter) ? '' : 'none';
+      });
+    });
+
+    // Chart.js Setup
+    const ctx = document.getElementById('occupancyChart').getContext('2d');
+    new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: {{ chart_labels | tojson }},
+        datasets: [
+          {
+            label: 'Available Spots',
+            data: {{ available_data | tojson }},
+            backgroundColor: 'rgba(54, 162, 235, 0.7)',
+            borderRadius: 4,
+            barThickness: 40
+          },
+          {
+            label: 'Occupied Spots',
+            data: {{ occupied_data | tojson }},
+            backgroundColor: 'rgba(255, 99, 132, 0.7)',
+            borderRadius: 4,
+            barThickness: 40
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: 'top',
+            labels: {
+              boxWidth: 16,
+              padding: 10
+            }
+          },
+          tooltip: {
+            mode: 'index',
+            intersect: false
+          }
+        },
+        scales: {
+          x: {
+            ticks: {
+              autoSkip: false,
+              maxRotation: 45,
+              minRotation: 30
+            },
+            grid: { display: false }
+          },
+          y: {
+            beginAtZero: true,
+            grid: { color: '#e9ecef' }
+          }
+        }
+      }
+    });
+  </script>
+</body>
+</html>
